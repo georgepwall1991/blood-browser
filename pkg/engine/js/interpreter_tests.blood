@@ -16,6 +16,17 @@ test "script arithmetic and assignment order" {
     verify_script("1n + 0xffn", "256")?
 }
 
+test "register moves preserve order across wide operands and closure slots" {
+    // Force narrow and wide operands in one function and capture more
+    // bindings than fit inline. Read both sides of the spill boundary.
+    verify_script("let names=Array.from({length:300},(_,i)=>'r'+i); let f=Function('let '+names.map((n,i)=>n+'='+i).join(',')+'; r0=r1; r1=r299; r299=r0; return ()=>['+names.join(',')+']'); let a=f()(); [a[0],a[1],a[119],a[120],a[121],a[299]].join()", "1,299,119,120,121,1")?
+    verify_script("function outer(){let f=()=>x;return f();let x=9} try{outer()}catch(e){e.name}", "ReferenceError")?
+}
+
+test "typed reads observe view offsets and changed backing storage" {
+    verify_script("let b=new ArrayBuffer(12,{maxByteLength:16});let a=new Uint16Array(b,4,3);a[1]=513;function rd(){return String(a[1])}let x=rd();b.resize(6);let y=rd();b.resize(12);[x,y,rd(),String(a[3])].join()", "513,undefined,0,undefined")?
+}
+
 test "closures, hoisting and register calls" {
     verify_script("let f = make(10); function make(n){return x => n += x} f(1) + f(3)", "25")?
     verify_script("function fib(n){return n<2?n:fib(n-1)+fib(n-2)} fib(12)", "144")?

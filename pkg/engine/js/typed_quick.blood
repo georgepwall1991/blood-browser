@@ -7,16 +7,16 @@ priv const TYPED_SHIFTS: [u8; 12] = [0, 0, 0, 1, 1, 2, 2, 3, 3, 1, 2, 3]
 /// `v[index]` of the typed array at `o`, or EMPTY when the general rules are needed.
 @inline(never)
 priv fn typed_get_quick(rt: Runtime, o: u32, index: u32) -> Value {
-    let buffer = rt.val(o + 2)
-    let place = rt.hidden(buffer, 0)
-    let off = rt.val(o + 3)
-    let size = rt.val(o + 4)
+    let buffer = Value { bits: rt.heap[o + 2] }
+    let place = Value { bits: rt.heap[buffer.ix() + 2] }
+    let off = Value { bits: rt.heap[o + 3] }
+    let size = Value { bits: rt.heap[o + 4] }
     if !off.is_int() || !size.is_int() || !place.is_int() || place.as_int() < 0 { return EMPTY }
     let b: [u8] = rt.buffers[place.ix()]
     let from = off.ix().to_u64()
     let bytes = size.ix().to_u64()
     if from + bytes > b.len() { return EMPTY }
-    let kind = rt.val(o + 5).ix()
+    let kind = rt.heap[o + 5].to_u32()
     let at = index.to_u64() << TYPED_SHIFTS[kind]
     if at >= bytes { return UNDEFINED }
     at += from
