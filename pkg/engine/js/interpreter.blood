@@ -273,16 +273,6 @@ priv fn dispatch(mut rt: Runtime, entry: u64) -> Value fails { Throw } {
     let pc = frame.pc
     loop {
         let ins = rt.code[pc]
-        // Narrow moves and constant loads need no wide decode, numeric
-        // operand checks or jump table. Keep each write in order so the
-        // very next instruction can use it, including an overlapping move.
-        while (ins & 255) <= LOAD {
-            let to = base + ((ins >> 8) & 255)
-            if ins & 255 == MOV { rt.stack[to] = rt.stack[base + ((ins >> 16) & 255)] }
-            else { rt.stack[to] = rt.consts[ins >> 16] }
-            pc += 1
-            ins = rt.code[pc]
-        }
         pc += 1
         let op = ins & 127
         let a = (ins >> 8) & 255
