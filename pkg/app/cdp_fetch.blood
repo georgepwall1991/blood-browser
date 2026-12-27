@@ -80,9 +80,16 @@ priv fn auth_wanted(mut c: Cdp, id: net.ReqId, head: net.Head) -> bool {
 }
 
 priv fn find_paused(c: Cdp, job: str) -> u64 fails { CdpError } {
-    let found: Option<u64> = .None
-    if job != "" { c.net.reqs.for_each { k, r => if r.paused == job { found = .Some(k) } } }
-    found ?? fail cdp_params("Invalid InterceptionId.")
+    // Most commands reply to a recent pause. Empty IDs are never valid,
+    // even when a completed request has cleared its job.
+    if job != "" {
+        let i = c.net.reqs.len()
+        while i != 0 {
+            i -= 1
+            if c.net.reqs.values_view()[i].paused == job { return c.net.reqs.keys_view()[i] }
+        }
+    }
+    fail cdp_params("Invalid InterceptionId.")
 }
 
 /// Header names and values may hold nothing that ends a line.

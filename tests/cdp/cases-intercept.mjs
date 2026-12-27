@@ -10,6 +10,26 @@ const pause = s => new Promise(resolve => s.once('Fetch.requestPaused', resolve)
 const response = urlPattern => [{urlPattern, requestStage:'Response'}];
 const text = v => v.base64Encoded ? Buffer.from(v.body ?? v.data, 'base64').toString() : v.body ?? v.data;
 
+t('Fetch keeps full uploads when Network omits large post data', async ({ context, page, base, eq }) => {
+  await page.goto(base + '/');
+  await context.addCookies([{ name: 'key', value: 'value', url: base }]);
+  const s = await cdp(context, page, [{ urlPattern: '*/api/echo' }]);
+  await s.send('Network.enable', { maxPostDataSize: 4 });
+  for (const body of ['tiny', 'longer']) {
+    const network = new Promise(resolve => s.once('Network.requestWillBeSent', resolve));
+    const paused = pause(s);
+    const response = page.evaluate(b => fetch('/api/echo', { method: 'POST', body: b }).then(r => r.json()), body);
+    const [notice, held] = await Promise.all([network, paused]);
+    await s.send('Fetch.continueRequest', { requestId: held.requestId });
+    eq((await response).body, body);
+    eq(held.request.postData, body);
+    eq(notice.request.postData, body.length <= 4 ? body : undefined);
+    eq(held.networkId, notice.requestId);
+    eq(Object.entries(held.request.headers).find(([key]) => key.toLowerCase() === 'cookie')?.[1], 'key=value');
+    eq(held.request.headers, notice.request.headers);
+  }
+});
+
 t('network cache hit, bypass, restore and clear', async ({ context, page, base, server, eq }) => {
   await page.goto(base + '/');
   const s = await context.newCDPSession(page);

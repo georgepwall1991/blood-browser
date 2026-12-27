@@ -395,10 +395,9 @@ priv fn request_started(mut c: Cdp, mut p: web.Page, id: net.ReqId, req: net.Req
         name = n.loader.clone()
         doc_url = req.url.clone()
         // A hop of a redirect: the same request to clients, with the response that sent it on.
-        let old: Option<u64> = .None
-        c.net.reqs.for_each { k, r => if r.id == n.loader { old = .Some(k) } }
-        if old is .Some(k) {
+        if find_request(c, n.loader) is .Some(k) {
             if c.net.reqs.remove(k) is .Some(r) {
+                c.net.kept = c.net.kept.saturating_sub(r.body.len())
                 if r.head is .Some(h) { redirect = ",\"redirectHasExtraInfo\":${h.wire.is_some()},\"redirectResponse\":${response_json(h, 0, r.started)}" }
             }
         }
@@ -467,7 +466,14 @@ priv fn request_started(mut c: Cdp, mut p: web.Page, id: net.ReqId, req: net.Req
     c.fetch.next += 1
     let job = "interception-job-${c.fetch.next}.0"
     edit(mut c.net.reqs, raw, { mut r => r.paused = job.clone(); r.job = job.clone() })
-    c.emit_in(frame, .Fetch, "Fetch.requestPaused", "{\"requestId\":\"$job\",\"request\":${shown_request(c, mut p, req, held, true)},\"frameId\":\"$fid\",\"resourceType\":\"$kind\",\"networkId\":\"$name\"}")
+    // One snapshot for both events, including the cookie lookup. Fetch
+    // still needs the whole body when Network omitted an upload.
+    let paused = if notify && !req.blob_upload && req.body.len() <= c.net.post_limit {
+        move rj
+    } else {
+        shown_request(c, mut p, req, held, true)
+    }
+    c.emit_in(frame, .Fetch, "Fetch.requestPaused", "{\"requestId\":\"$job\",\"request\":$paused,\"frameId\":\"$fid\",\"resourceType\":\"$kind\",\"networkId\":\"$name\"}")
 }
 
 priv fn lower_ascii(s: str) -> str { base.own(s).ascii_lower_str() }
@@ -595,9 +601,13 @@ priv fn request_failed(mut c: Cdp, raw: u64, error: str, canceled: bool, detail:
 }
 
 priv fn find_request(c: Cdp, name: str) -> Option<u64> {
-    let found: Option<u64> = .None
-    c.net.reqs.for_each { k, r => if r.id == name { found = .Some(k) } }
-    found
+    // Keep the last matching entry, including across redirect hops.
+    let i = c.net.reqs.len()
+    while i != 0 {
+        i -= 1
+        if c.net.reqs.values_view()[i].id == name { return .Some(c.net.reqs.keys_view()[i]) }
+    }
+    .None
 }
 
 /// Headers the I/O thread adds to every request.
